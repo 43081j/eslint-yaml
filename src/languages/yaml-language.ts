@@ -114,8 +114,6 @@ export class YAMLLanguage
     YAMLUnknown: []
   };
 
-  #lineCounter?: LineCounter;
-
   /**
    * Validates the language options.
    */
@@ -133,8 +131,6 @@ export class YAMLLanguage
     const text = file.body as string;
     const lineCounter = new LineCounter();
 
-    this.#lineCounter = lineCounter;
-
     try {
       const parser = new Parser(lineCounter.addNewLine);
       const composer = new Composer({
@@ -147,7 +143,8 @@ export class YAMLLanguage
       const root: Root = {
         type: 'root',
         tokens,
-        contents: docs
+        contents: docs,
+        lineCounter
       };
 
       const errors: FileError[] = [];
@@ -209,7 +206,6 @@ export class YAMLLanguage
     return new YAMLSourceCode({
       text: file.body as string,
       ast: parseResult.ast,
-      lineCounter: this.#lineCounter!
     });
   }
 }

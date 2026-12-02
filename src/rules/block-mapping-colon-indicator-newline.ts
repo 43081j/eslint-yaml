@@ -3,29 +3,41 @@ import type {YAMLRuleDefinition} from '../rule.js';
 import type {NodeLike} from '../languages/types.js';
 import type {YAMLSourceCode} from '../languages/yaml-source-code.js';
 
-function isColon(token: CST.Token): token is CST.SourceToken {
+function isColon(token: CST.Token): boolean {
   return token.type === 'map-value-ind' && token.source === ':';
 }
 
 /**
  * Get the colon token from the given pair node.
  */
-function getColonToken(sourceCode: YAMLSourceCode, pair: Pair) {
+function getColonToken(sourceCode: YAMLSourceCode, pair: Pair): {
+  token: CST.SourceToken;
+  nextToken: CST.Token | null;
+} | null {
   if (!isNode(pair.key) || !pair.key.range || !isNode(pair.value)) {
     return null;
   }
   const limitIndex = pair.key.range[1];
   let candidateColon = sourceCode.getTokenBefore(pair.value);
+  console.log(pair, candidateColon);
+  let lastToken: CST.Token | null = null;
   while (candidateColon && !isColon(candidateColon)) {
+    if (candidateColon.type !== 'space' && candidateColon.type !== 'newline') {
+      lastToken = candidateColon;
+    }
     candidateColon = sourceCode.getTokenBefore(candidateColon);
-    if (candidateColon && candidateColon.offset <= limitIndex) {
+    if (candidateColon && candidateColon.offset < limitIndex) {
       return null;
     }
   }
+  console.log('found', pair, candidateColon, lastToken);
   if (!candidateColon || !isColon(candidateColon)) {
     return null;
   }
-  return candidateColon;
+  return {
+    token: candidateColon as CST.SourceToken,
+    nextToken: lastToken
+  };
 }
 
 /**
@@ -76,14 +88,21 @@ export const rule: YAMLRuleDefinition<['always' | 'never'], MessageId> = {
           if (!isNode(value) || !value.range) {
             continue;
           }
-          const colon = getColonToken(sourceCode, pair);
-          const valueRange = value.range;
-          if (!colon) {
+          const colonInfo = getColonToken(sourceCode, pair);
+          if (!colonInfo) {
             return;
           }
+          let valueStart: number;
+          let valueLoc;
+          if (colonInfo.nextToken) {
+            valueStart = colonInfo.nextToken.offset;
+            valueLoc = sourceCode.getLoc(colonInfo.nextToken);
+          } else {
+            valueStart = value.range[0];
+            valueLoc = sourceCode.getLoc(value);
+          }
 
-          const colonLoc = sourceCode.getLoc(colon);
-          const valueLoc = sourceCode.getLoc(value);
+          const colonLoc = sourceCode.getLoc(colonInfo.token);
           const hasNewline = colonLoc.end.line < valueLoc.start.line;
           if (hasNewline) {
             if (option === 'never') {
@@ -105,7 +124,7 @@ export const rule: YAMLRuleDefinition<['always' | 'never'], MessageId> = {
                   }
                   const spaces = ' '.repeat(Math.max(spaceCount, 1));
                   return fixer.replaceTextRange(
-                    [colon.offset, valueRange[0]],
+                    [colonInfo.token.offset + 1, valueStart],
                     spaces
                   );
                 }
@@ -117,9 +136,9 @@ export const rule: YAMLRuleDefinition<['always' | 'never'], MessageId> = {
                 loc: colonLoc,
                 messageId: 'expectedLinebreakAfterIndicator',
                 fix(fixer) {
-                  const spaces = `\n${' '.repeat(valueLoc.start.column)}`;
+                  const spaces = `\n${' '.repeat(valueLoc.start.column - 1)}`;
                   return fixer.replaceTextRange(
-                    [colon.offset, valueRange[0]],
+                    [colonInfo.token.offset + 1, valueStart],
                     spaces
                   );
                 }

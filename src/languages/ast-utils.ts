@@ -1,5 +1,74 @@
-import {type CST, isPair, isNode} from 'yaml';
+import {CST, isPair, isNode, isDocument} from 'yaml';
 import type {NodeLike, Root} from './types.js';
+
+export function getFirstTokenWithSource(
+  token: CST.Token
+): CST.Token | undefined {
+  switch (token.type) {
+    case 'document': {
+      if (token.start.length > 0) {
+        return token.start[0];
+      }
+      if (token.value) {
+        return token.value;
+      }
+      if (token.end && token.end.length > 0) {
+        return token.end[0];
+      }
+      break;
+    }
+    case 'block-map': {
+      if (token.items.length > 0) {
+        const first = token.items[0];
+        if (first.start.length > 0) {
+          return first.start[0];
+        }
+        if (first.key) {
+          return first.key;
+        }
+        if (first.sep && first.sep.length > 0) {
+          return first.sep[0];
+        }
+        if (first.value) {
+          return first.value;
+        }
+      }
+      break;
+    }
+    case 'block-seq': {
+      if (token.items.length > 0) {
+        const first = token.items[0];
+        if (first.start.length > 0) {
+          return first.start[0];
+        }
+        if (first.value) {
+          return first.value;
+        }
+      }
+      break;
+    }
+    case 'flow-collection': {
+      return token.start;
+    }
+  }
+  return token;
+}
+
+export function getTokenForNodeOrToken(
+  node: NodeLike | CST.Token,
+  nodeEnd?: boolean
+): CST.Token | undefined {
+  let token: CST.Token | undefined;
+  if (isNode(node) || isPair(node) || isDocument(node)) {
+    token = getNodeToken(node, nodeEnd);
+  } else {
+    token = node;
+  }
+  if (!token) {
+    return undefined;
+  }
+  return getFirstTokenWithSource(token);
+}
 
 export function getNodeToken(
   node: NodeLike,
@@ -21,77 +90,87 @@ export function getNodeToken(
 }
 
 export function visitTokens(
-  root: CST.Token,
+  currentNode: CST.Token,
   callback: (token: CST.Token) => void
 ): void {
-  const queue: CST.Token[] = [];
-  let currentNode: CST.Token | undefined = root;
-
-  while (currentNode) {
-    switch (currentNode.type) {
-      case 'document': {
-        queue.push(...currentNode.start);
-        if (currentNode.value) {
-          queue.push(currentNode.value);
+  switch (currentNode.type) {
+    case 'document': {
+      for (const child of currentNode.start) {
+        visitTokens(child, callback);
+      }
+      if (currentNode.value) {
+        visitTokens(currentNode.value, callback);
+      }
+      if (currentNode.end) {
+        for (const child of currentNode.end) {
+          visitTokens(child, callback);
         }
-        if (currentNode.end) {
-          queue.push(...currentNode.end);
-        }
-        break;
       }
-      case 'doc-end':
-      case 'alias':
-      case 'scalar':
-      case 'single-quoted-scalar':
-      case 'double-quoted-scalar': {
-        if (currentNode.end) {
-          queue.push(...currentNode.end);
-        }
-        callback(currentNode);
-        break;
-      }
-      case 'block-scalar': {
-        queue.push(...currentNode.props);
-        callback(currentNode);
-        break;
-      }
-      case 'block-seq':
-      case 'block-map': {
-        for (const item of currentNode.items) {
-          queue.push(...item.start);
-          if (item.key) {
-            queue.push(item.key);
-          }
-          if (item.sep) {
-            queue.push(...item.sep);
-          }
-          if (item.value) {
-            queue.push(item.value);
-          }
-        }
-        break;
-      }
-      case 'flow-collection': {
-        queue.push(currentNode.start);
-        for (const item of currentNode.items) {
-          if (item.key) {
-            queue.push(item.key);
-          }
-          if (item.value) {
-            queue.push(item.value);
-          }
-        }
-        queue.push(...currentNode.end);
-        break;
-      }
-      case 'directive':
-      case 'error':
-      default: {
-        callback(currentNode);
-      }
+      break;
     }
+    case 'doc-end':
+    case 'alias':
+    case 'scalar':
+    case 'single-quoted-scalar':
+    case 'double-quoted-scalar': {
+      callback(currentNode);
+      if (currentNode.end) {
+        for (const child of currentNode.end) {
+          visitTokens(child, callback);
+        }
+      }
+      break;
+    }
+    case 'block-scalar': {
+      for (const prop of currentNode.props) {
+        visitTokens(prop, callback);
+      }
+      callback(currentNode);
+      break;
+    }
+    case 'block-seq':
+    case 'block-map': {
+      callback(currentNode);
 
-    currentNode = queue.shift();
+      for (const item of currentNode.items) {
+        for (const child of item.start) {
+          visitTokens(child, callback);
+        }
+        if (item.key) {
+          visitTokens(item.key, callback);
+        }
+        if (item.sep) {
+          for (const sepToken of item.sep) {
+            visitTokens(sepToken, callback);
+          }
+        }
+        if (item.value) {
+          visitTokens(item.value, callback);
+        }
+      }
+      break;
+    }
+    case 'flow-collection': {
+      callback(currentNode);
+      visitTokens(currentNode.start, callback);
+      for (const item of currentNode.items) {
+        if (item.key) {
+          visitTokens(item.key, callback);
+        }
+        if (item.value) {
+          visitTokens(item.value, callback);
+        }
+      }
+      for (const endToken of currentNode.end) {
+        visitTokens(endToken, callback);
+      }
+      break;
+    }
+    case 'directive':
+    case 'error':
+    default: {
+      callback(currentNode);
+    }
   }
 }
 
@@ -123,6 +202,10 @@ export function processTokens(ast: Root): {
 
   for (const rootToken of ast.tokens) {
     visitTokens(rootToken, (token) => {
+      const tokenWithSource = getFirstTokenWithSource(token);
+      if (tokenWithSource !== token) {
+        return;
+      }
       if (firstToken && middleToken) {
         tokenPrev.set(middleToken, firstToken);
         tokenNext.set(firstToken, middleToken);

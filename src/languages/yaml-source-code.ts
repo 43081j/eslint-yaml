@@ -27,6 +27,7 @@ import {
   getNodeToken,
   processTokens,
   getSiblingTokenFromMap,
+  getTokenForNodeOrToken,
   isToken
 } from './ast-utils.js';
 
@@ -45,7 +46,6 @@ const INLINE_CONFIG =
 interface YAMLSourceCodeOptions {
   text: string;
   ast: Root;
-  lineCounter: LineCounter;
 }
 
 function getCommentValue(comment: string): string {
@@ -78,10 +78,10 @@ export class YAMLSourceCode extends TextSourceCodeBase<{
   #tokenPrev: WeakMap<CST.Token, CST.Token>;
   #tokenNext: WeakMap<CST.Token, CST.Token>;
 
-  constructor({text, ast, lineCounter}: YAMLSourceCodeOptions) {
+  constructor({text, ast}: YAMLSourceCodeOptions) {
     super({text, ast});
     this.ast = ast;
-    this.#lineCounter = lineCounter;
+    this.#lineCounter = ast.lineCounter;
 
     const processResult = processTokens(ast);
     this.comments = processResult.comments;
@@ -129,7 +129,7 @@ export class YAMLSourceCode extends TextSourceCodeBase<{
     }
 
     const start = this.#lineCounter.linePos(node.range[0]);
-    const end = this.#lineCounter.linePos(node.range[2]);
+    const end = this.#lineCounter.linePos(node.range[1]);
     return {
       start: {
         line: start.line,
@@ -335,17 +335,12 @@ export class YAMLSourceCode extends TextSourceCodeBase<{
     nodeOrToken: CST.Token | NodeLike,
     {includeComments = false}: {includeComments?: boolean} = {}
   ): CST.Token | null {
-    if (isNode(nodeOrToken) || isPair(nodeOrToken) || isDocument(nodeOrToken)) {
-      const token = getNodeToken(nodeOrToken);
-      if (!token) {
-        return null;
-      }
-      return (
-        getSiblingTokenFromMap(token, this.#tokenPrev, includeComments) ?? null
-      );
+    const token = getTokenForNodeOrToken(nodeOrToken);
+    if (!token) {
+      return null;
     }
     return (
-      getSiblingTokenFromMap(nodeOrToken, this.#tokenPrev, includeComments) ??
+      getSiblingTokenFromMap(token, this.#tokenPrev, includeComments) ??
       null
     );
   }
@@ -355,17 +350,12 @@ export class YAMLSourceCode extends TextSourceCodeBase<{
     nodeOrToken: CST.Token | NodeLike,
     {includeComments = false}: {includeComments?: boolean} = {}
   ): CST.Token | null {
-    if (isNode(nodeOrToken) || isPair(nodeOrToken) || isDocument(nodeOrToken)) {
-      const token = getNodeToken(nodeOrToken, true);
-      if (!token) {
-        return null;
-      }
-      return (
-        getSiblingTokenFromMap(token, this.#tokenNext, includeComments) ?? null
-      );
+    const token = getTokenForNodeOrToken(nodeOrToken, true);
+    if (!token) {
+      return null;
     }
     return (
-      getSiblingTokenFromMap(nodeOrToken, this.#tokenNext, includeComments) ??
+      getSiblingTokenFromMap(token, this.#tokenNext, includeComments) ??
       null
     );
   }

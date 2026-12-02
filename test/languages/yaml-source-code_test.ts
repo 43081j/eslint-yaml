@@ -27,8 +27,8 @@ describe('YAMLSourceCode', () => {
     );
     expect(sourceCode.comments).toEqual([
       {type: 'comment', indent: 0, offset: 0, source: '# Comment 1'},
-      {type: 'comment', indent: 2, offset: 40, source: '# Comment 3'},
-      {type: 'comment', indent: 0, offset: 21, source: '# Comment 2'}
+      {type: 'comment', indent: 0, offset: 21, source: '# Comment 2'},
+      {type: 'comment', indent: 2, offset: 40, source: '# Comment 3'}
     ]);
   });
 
@@ -48,10 +48,10 @@ bar: 808 # not a config node
       const inlineConfigNodes = sourceCode.getInlineConfigNodes();
       expect(inlineConfigNodes).toHaveLength(3);
       expect(inlineConfigNodes[0].source).toBe('# eslint someRule: "foo"');
-      expect(inlineConfigNodes[1].source).toBe(
+      expect(inlineConfigNodes[1].source).toBe('# eslint-disable-line foo');
+      expect(inlineConfigNodes[2].source).toBe(
         '# eslint-disable-next-line some-rule'
       );
-      expect(inlineConfigNodes[2].source).toBe('# eslint-disable-line foo');
     });
   });
 
@@ -394,8 +394,8 @@ foo:
       const pair = map.items[1] as Pair<Scalar, Scalar>;
 
       const pairToken = sourceCode.getTokenBefore(pair) as CST.FlowScalar;
-      expect(pairToken.type).toBe('scalar');
-      expect(pairToken.source).toBe('303');
+      expect(pairToken.type).toBe('newline');
+      expect(pairToken.source).toBe('\n');
     });
 
     it('should return previous token for tokens', () => {
@@ -462,8 +462,8 @@ foo:
       const pair = map.items[0] as Pair<Scalar, Scalar>;
 
       const pairToken = sourceCode.getTokenAfter(pair) as CST.FlowScalar;
-      expect(pairToken.type).toBe('scalar');
-      expect(pairToken.source).toBe('bar');
+      expect(pairToken.type).toBe('newline');
+      expect(pairToken.source).toBe('\n');
     });
 
     it('should return next token for tokens', () => {
